@@ -565,6 +565,7 @@ export default definePlugin({
 
     async addSources(promise: Promise<CaptureSource[]>) {
         const sources = await promise;
+        if (!settings.plain.monitorUnderMouse) return sources;
         if (!sources.some((source: CaptureSource) => source.id.startsWith("screen"))) return sources;
 
         try {

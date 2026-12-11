@@ -22,7 +22,7 @@ interface CaptureMenuProps extends React.ComponentProps<typeof Menu.Menu> {
 
 const Native = VencordNative.pluginHelpers.ScreenSharePlus as PluginNative<typeof import("./native")>;
 const RetainIndicator = findComponentByCodeLazy("displayOnly:!0", 'usageVariant:"indicator"');
-const KEYS = ["useObsCapture", "captureMethod", "ignoredMonitors", "bitrate", "keepPreview", "retainScreenshare", "retainScreenshareTimeout", "codec"] satisfies Array<keyof typeof settings.def>;
+const KEYS = ["monitorUnderMouse", "useObsCapture", "captureMethod", "ignoredMonitors", "bitrate", "keepPreview", "retainScreenshare", "retainScreenshareTimeout", "codec"] satisfies Array<keyof typeof settings.def>;
 const CAPTURE_MODES = [{ label: "Discord capture", value: "discord" as const }, ...settings.def.captureMethod.options];
 const CODEC_NOTES = {
     H264: "Broad compatibility and hardware encoding. Safest choice for Android and iOS viewers.",
@@ -84,7 +84,7 @@ export function renderViewerZoomSpeedMenuItem() {
 }
 
 export const CaptureMenu = ErrorBoundary.wrap(function CaptureMenu({ MenuComponent, children, ...props }: CaptureMenuProps) {
-    const { useObsCapture, captureMethod, ignoredMonitors, bitrate, keepPreview, retainScreenshare, retainScreenshareTimeout, codec } = settings.use(KEYS);
+    const { monitorUnderMouse, useObsCapture, captureMethod, ignoredMonitors, bitrate, keepPreview, retainScreenshare, retainScreenshareTimeout, codec } = settings.use(KEYS);
     const streamChannelId = useStateFromStores([ApplicationStreamingStore, SelectedChannelStore], () => ApplicationStreamingStore.getCurrentUserActiveStream()?.channelId);
     const showStreamPreview = useStateFromStores([ApplicationStreamingStore], () =>
         streamChannelId != null && !ApplicationStreamingStore.isSelfStreamHidden(streamChannelId), [streamChannelId]);
@@ -154,7 +154,14 @@ export const CaptureMenu = ErrorBoundary.wrap(function CaptureMenu({ MenuCompone
                     />
                 ))}
             </Menu.MenuItem>
-            <Menu.MenuItem id="vc-screenshare-plus-ignored" label="Ignored monitors" subtext="Applies to Monitor under mouse.">
+            <Menu.MenuCheckboxItem
+                id="vc-screenshare-plus-monitor-under-mouse"
+                label={settings.def.monitorUnderMouse.displayName}
+                subtext="Adds a picker source that follows your mouse between monitors."
+                checked={monitorUnderMouse}
+                action={() => { settings.store.monitorUnderMouse = !settings.store.monitorUnderMouse; }}
+            />
+            {monitorUnderMouse && <Menu.MenuItem id="vc-screenshare-plus-ignored" label="Ignored monitors" subtext="Applies to Monitor under mouse.">
                 {monitors.length === 0
                     ? <Menu.MenuItem id="vc-screenshare-plus-loading" label={pending ? "Loading monitors..." : "Could not load monitors."} disabled />
                     : monitors.map((monitor: Monitor) => (
@@ -174,7 +181,7 @@ export const CaptureMenu = ErrorBoundary.wrap(function CaptureMenu({ MenuCompone
                             }}
                         />
                     ))}
-            </Menu.MenuItem>
+            </Menu.MenuItem>}
             <Menu.MenuControlItem
                 id="vc-screenshare-plus-bitrate"
                 label={bitrate === 0 ? "Video bitrate: Automatic" : `Video bitrate: ${bitrate} Mbps`}

@@ -31,6 +31,12 @@ export const settings = definePluginSettings({
         default: false,
         onChange() { ScreenSharePlus.onAutoWatchChange(); }
     },
+    monitorUnderMouse: {
+        type: OptionType.BOOLEAN,
+        displayName: "Monitor under mouse",
+        description: "Add a screen picker source that follows your mouse between monitors.",
+        default: false
+    },
     viewerZoomSpeed: {
         type: OptionType.SLIDER,
         displayName: "Viewer zoom speed",
