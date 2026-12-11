@@ -201,19 +201,71 @@ export function stopCompositor(_: IpcMainInvokeEvent) {
     return { success: true };
 }
 
+// Discord's Windows capturer reads Electron's "screen:N:0" ids with a different monitor index,
+// so the wrong monitor gets shared. Its own picker uses "screen-handle:<HMONITOR>" ids instead.
+function getMonitorHandles(): Promise<Map<string, string>> {
+    const command = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class ScreenSharePlusMonitors {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    public delegate bool MonitorEnum(IntPtr monitor, IntPtr hdc, ref Rect rect, IntPtr data);
+    [DllImport("user32.dll")]
+    public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnum callback, IntPtr data);
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    public static string List() {
+        SetThreadDpiAwarenessContext(new IntPtr(-4));
+        var lines = new List<string>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr hdc, ref Rect rect, IntPtr data) => {
+            lines.Add(monitor.ToInt64() + ":" + rect.Left + ":" + rect.Top);
+            return true;
+        }, IntPtr.Zero);
+        return string.Join(",", lines);
+    }
+}
+'@
+[ScreenSharePlusMonitors]::List()`;
+    const encodedCommand = Buffer.from(command, "utf16le").toString("base64");
+    return new Promise(resolve => {
+        execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand],
+            { windowsHide: true, timeout: 10000 }, (error, stdout) => {
+                const handles = new Map<string, string>();
+                if (error === null) for (const entry of stdout.trim().split(",")) {
+                    const match = /^([1-9]\d{0,18}):(-?\d+):(-?\d+)$/.exec(entry);
+                    if (match) handles.set(`${match[2]}:${match[3]}`, match[1]);
+                }
+                resolve(handles);
+            });
+    });
+}
+
 function getCaptureSources() {
-    const layout = screen.getAllDisplays().map((display: Display) => [
+    const displays = screen.getAllDisplays();
+    const layout = displays.map((display: Display) => [
         display.id, display.bounds.x, display.bounds.y, display.bounds.width, display.bounds.height, display.scaleFactor, display.rotation
     ].join(":")).join(",");
 
     if (sourceCache === undefined || displayLayout !== layout) {
         displayLayout = layout;
-        sourceCache = desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } })
-            .then((sources: DesktopCapturerSource[]) => sources.map((source: DesktopCapturerSource) => ({
-                id: source.id,
+        const handles = process.platform === "win32" ? getMonitorHandles() : Promise.resolve(new Map<string, string>());
+        sourceCache = Promise.all([
+            desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } }),
+            handles
+        ]).then(([sources, handles]) => sources.map((source: DesktopCapturerSource) => {
+            const display = displays.find((display: Display) => String(display.id) === source.display_id);
+            const bounds = display && handles.size > 0 ? screen.dipToScreenRect(null, display.bounds) : undefined;
+            const handle = bounds && handles.get(`${bounds.x}:${bounds.y}`);
+            return {
+                id: handle ? `screen-handle:${handle}` : source.id,
                 displayId: source.display_id,
                 name: source.name
-            })));
+            };
+        }));
     }
 
     return sourceCache;
